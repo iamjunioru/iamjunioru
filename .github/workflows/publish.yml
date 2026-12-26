@@ -22,17 +22,44 @@ jobs:
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
-      - name: Update npm
+      - name: update npm
         run: npm install -g npm@latest
-      - name: Bump patch version
+      - name: bump patch version
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          npm version patch --no-git-tag-version
-      - name: Publish
-        run: npm publish
-      - name: Commit version bump
+          latest=$(npm view iamjunioru version)
+          node -e "
+            const fs = require('fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const parse = (v) => v.split('.').map(Number);
+            const cmp = (a, b) => {
+              const x = parse(a), y = parse(b);
+              for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+              return 0;
+            };
+            const base = cmp(pkg.version, process.argv[1]) >= 0 ? pkg.version : process.argv[1];
+            const parts = parse(base);
+            parts[2] += 1;
+            pkg.version = parts.join('.');
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+            console.log('publishing', pkg.version);
+          " "$latest"
+      - name: publish
+        run: |
+          set +e
+          output=$(npm publish 2>&1)
+          code=$?
+          echo "$output"
+          if [ $code -ne 0 ]; then
+            if echo "$output" | grep -qiE 'E409|previously staged|validating'; then
+              echo "version reserved by npm validation, treating as published"
+              exit 0
+            fi
+            exit $code
+          fi
+      - name: commit version bump
         run: |
           git add package.json
-          git commit -m "chore: bump version [skip ci]" || exit 0
+          git commit -m "bump version [skip ci]" || exit 0
           git push
